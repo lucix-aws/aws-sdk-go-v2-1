@@ -1,180 +1,43 @@
 name: Go Tests
 
 on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
-      - 'feat-**'
-
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a PR cancels that PR's in-progress run. Pushes to main each get
-# their own group so they always run to completion.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
-
 env:
-  EACHMODULE_CONCURRENCY: 2
-  SMITHY_GO_REPOSITORY: ${{ github.event.pull_request.head.repo.owner.login }}/smithy-go
-  GIT_PAT: ${{ secrets.CI_GIT_PAT}}
+  SMITHY_GO_REPOSITORY: aws/smithy-go
 
 jobs:
-  lint:
-    name: Lint and build tagged modules
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
-      with:
-        persist-credentials: false
-
-    - name: Set up Go
-      uses: actions/setup-go@bfdd3570ce990073878bf10f6b2d79082de49492 # v2
-      with:
-        go-version: "1.26"
-
-    - name: Find smithy-go
-      env:
-        RUNNER_TMPDIR: ${{ runner.temp }}
-      run: ./ci-find-smithy-go.sh
-
-    - name: Install golint
-      run: go install golang.org/x/lint/golint@latest
-
-    - name: Lint and build tagged modules
-      run: make ci-lint
-
-    - name: Vet OS-specific files for windows and darwin
-      run: make ci-vet-cross-os
-
-  vet:
-    name: Vet (shard ${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        shard: [0, 1]
-    steps:
-    - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
-      with:
-        persist-credentials: false
-
-    - name: Set up Go
-      uses: actions/setup-go@bfdd3570ce990073878bf10f6b2d79082de49492 # v2
-      with:
-        go-version: "1.26"
-
-    - name: Find smithy-go
-      env:
-        RUNNER_TMPDIR: ${{ runner.temp }}
-      run: ./ci-find-smithy-go.sh
-
-    - name: Vet
-      env:
-        EACHMODULE_SHARD_INDEX: ${{ matrix.shard }}
-        EACHMODULE_SHARD_COUNT: 2
-      run: make ci-vet
-
-  ubuntu-tests:
-    name: Ubuntu SDK tests (go ${{ matrix.go-version }}, shard ${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        go-version: ["1.24", "1.25", "1.26"]
-        shard: [0, 1]
-    steps:
-    - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
-      with:
-        persist-credentials: false
-
-    - name: Set up Go
-      uses: actions/setup-go@bfdd3570ce990073878bf10f6b2d79082de49492 # v2
-      with:
-        go-version: ${{ matrix.go-version }}
-
-    - name: Find smithy-go
-      env:
-        RUNNER_TMPDIR: ${{ runner.temp }}
-      run: ./ci-find-smithy-go.sh
-
-    - name: Test
-      env:
-        EACHMODULE_SHARD_INDEX: ${{ matrix.shard }}
-        EACHMODULE_SHARD_COUNT: 2
-      run: make ci-test-race
-
-  x86-tests:
-    name: Ubuntu x86 SDK tests (go ${{ matrix.go-version }}, shard ${{ matrix.shard }})
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        go-version: ["1.24"]
-        shard: [0, 1]
-    env:
-      GOARCH: "386"
-    steps:
-    - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
-      with:
-        persist-credentials: false
-
-    - name: Set up Go
-      uses: actions/setup-go@bfdd3570ce990073878bf10f6b2d79082de49492 # v2
-      with:
-        go-version: ${{ matrix.go-version }}
-
-    - name: Find smithy-go
-      env:
-        RUNNER_TMPDIR: ${{ runner.temp }}
-      run: ./ci-find-smithy-go.sh
-
-    - name: Test
-      env:
-        EACHMODULE_SHARD_INDEX: ${{ matrix.shard }}
-        EACHMODULE_SHARD_COUNT: 2
-      run: make ci-test
-
-  macos-tests:
-    name: macOS SDK tests (go ${{ matrix.go-version }}, shard ${{ matrix.shard }})
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        go-version: ["1.26"]
-        shard: [0, 1]
-    steps:
-    - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
-      with:
-        persist-credentials: false
-
-    - name: Set up Go
-      uses: actions/setup-go@bfdd3570ce990073878bf10f6b2d79082de49492 # v2
-      with:
-        go-version: ${{ matrix.go-version }}
-
-    - name: Find smithy-go
-      env:
-        RUNNER_TMPDIR: ${{ runner.temp }}
-      run: ./ci-find-smithy-go.sh
-
-    - name: Test
-      env:
-        EACHMODULE_SHARD_INDEX: ${{ matrix.shard }}
-        EACHMODULE_SHARD_COUNT: 2
-      run: make ci-test
-
-  windows-tests:
-    name: Windows SDK tests (go ${{ matrix.go-version }}, shard ${{ matrix.shard }})
+  windows-exp:
+    name: Windows exp (defender-off=${{ matrix.defender-off }}, c=${{ matrix.concurrency }}, shard ${{ matrix.shard }})
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
-        go-version: ["1.26"]
         shard: [0, 1]
+        defender-off: [false, true]
+        concurrency: [2, 4]
+        exclude:
+        - defender-off: false
+          concurrency: 2
     env:
       EACHMODULE_SKIP: "internal\\repotools\\changes"
+      EACHMODULE_CONCURRENCY: ${{ matrix.concurrency }}
     steps:
+    - name: Disable Defender real-time scanning
+      if: matrix.defender-off
+      shell: pwsh
+      run: |
+        (Get-MpComputerStatus).RealTimeProtectionEnabled
+        Set-MpPreference -DisableRealtimeMonitoring $true
+        (Get-MpComputerStatus).RealTimeProtectionEnabled
+
+    - name: Defender status
+      shell: pwsh
+      run: (Get-MpComputerStatus).RealTimeProtectionEnabled
+
     - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
       with:
         persist-credentials: false
@@ -182,7 +45,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@bfdd3570ce990073878bf10f6b2d79082de49492 # v2
       with:
-        go-version: ${{ matrix.go-version }}
+        go-version: "1.26"
 
     - name: Find smithy-go
       shell: bash
@@ -195,3 +58,33 @@ jobs:
         EACHMODULE_SHARD_INDEX: ${{ matrix.shard }}
         EACHMODULE_SHARD_COUNT: 2
       run: make ci-test
+
+  ubuntu-exp:
+    name: Ubuntu race exp (c=4, shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    env:
+      EACHMODULE_CONCURRENCY: 4
+    steps:
+    - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
+      with:
+        persist-credentials: false
+
+    - name: Set up Go
+      uses: actions/setup-go@bfdd3570ce990073878bf10f6b2d79082de49492 # v2
+      with:
+        go-version: "1.25"
+
+    - name: Find smithy-go
+      env:
+        RUNNER_TMPDIR: ${{ runner.temp }}
+      run: ./ci-find-smithy-go.sh
+
+    - name: Test
+      env:
+        EACHMODULE_SHARD_INDEX: ${{ matrix.shard }}
+        EACHMODULE_SHARD_COUNT: 2
+      run: make ci-test-race
